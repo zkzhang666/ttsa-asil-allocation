@@ -27,6 +27,7 @@ artifacts/
 checkpoints/
 **/data/results*/
 **/results/
+asil/ttsa/data/figure_inputs/
 asil/ga_results*/
 asil/results_milp/
 *.csv

@@ -14,7 +14,7 @@ STABILITY_GENERATIONS="${STABILITY_GENERATIONS:-100}"
 RHO="${RHO:-0.96}"
 ECUS="${ECUS:-16}"
 WORKERS="${WORKERS:-4}"
-OUTPUT_DIR="${OUTPUT_DIR:-asil/ga_results/ga_results_realtime}"
+OUTPUT_DIR="${OUTPUT_DIR:-asil/ttsa/outputs/ga/realtime}"
 
 if (($#)); then
     GAMMA_VALUES=("$@")
@@ -47,7 +47,7 @@ for gamma in "${GAMMA_VALUES[@]}"; do
     gamma_tag="$("${PYTHON_BIN}" -c \
         'import sys; print(f"{round(float(sys.argv[1]) * 100):03d}")' \
         "${gamma}")"
-    output="${OUTPUT_DIR}/ga_formal_xiemdc_31tasks_${SEEDS}seeds_rho${rho_tag}_gamma${gamma_tag}_p${POPULATION}_i${MAX_ITERATIONS}_s${STABILITY_GENERATIONS}.json"
+    output="${OUTPUT_DIR}/gamma_${gamma_tag}.json"
 
     echo
     echo "Running gamma=${gamma}"

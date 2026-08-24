@@ -10,11 +10,11 @@ SEEDS="${SEEDS:-50}"
 SEED_START="${SEED_START:-0}"
 POPULATION="${POPULATION:-200}"
 MAX_ITERATIONS="${MAX_ITERATIONS:-${GENERATIONS:-10000}}"
-STABILITY_GENERATIONS="${STABILITY_GENERATIONS:-500}"
+STABILITY_GENERATIONS="${STABILITY_GENERATIONS:-100}"
 GAMMA="${GAMMA:-0.8}"
 ECUS="${ECUS:-16}"
 WORKERS="${WORKERS:-1}"
-OUTPUT_DIR="${OUTPUT_DIR:-asil/ttsa/data/results}"
+OUTPUT_DIR="${OUTPUT_DIR:-asil/ttsa/outputs/ga/reliability}"
 
 if (($#)); then
     RHO_VALUES=("$@")
@@ -45,7 +45,7 @@ for rho in "${RHO_VALUES[@]}"; do
     rho_tag="$("${PYTHON_BIN}" -c \
         'import sys; print(f"{round(float(sys.argv[1]) * 100):03d}")' \
         "${rho}")"
-    output="${OUTPUT_DIR}/ga_formal_xiemdc_31tasks_${SEEDS}seeds_rho${rho_tag}_gamma${gamma_tag}_p${POPULATION}_i${MAX_ITERATIONS}_s${STABILITY_GENERATIONS}.json"
+    output="${OUTPUT_DIR}/rho_${rho_tag}.json"
 
     echo
     echo "Running rho=${rho}"

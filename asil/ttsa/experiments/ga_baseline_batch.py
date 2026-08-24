@@ -381,10 +381,11 @@ def _default_output(args, rho, ecu_count):
         platform = f"_eta{eta:03d}_asil{args.ecu_asil_capability}"
     return (
         PROJECT_ROOT
-        / "data"
-        / "results"
+        / "outputs"
+        / "ga"
+        / "batch"
         / (
-            f"ga_xiemdc_31tasks_{args.seeds}seeds_{reliability}_"
+            f"ga_31tasks_{args.seeds}seeds_{reliability}_"
             f"gamma{gamma:03d}_"
             f"ecus{ecu_count}_p{args.population}_i{args.generations}_"
             f"{stability}{platform}.json"

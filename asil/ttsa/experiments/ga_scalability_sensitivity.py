@@ -402,10 +402,10 @@ def _default_output(args):
     )
     scale_tag = "_".join(tag for tag in (task_tag, ecu_tag) if tag)
     return (
-        REPOSITORY_ROOT
-        / "asil"
-        / "ga_results"
-        / "ga_results_scalability"
+        PROJECT_ROOT
+        / "outputs"
+        / "ga"
+        / "scalability"
         / (
             f"ga_scalability_{args.axis}_{scale_tag}_{args.seeds}seeds_"
             f"rho{round(100 * args.rho):03d}_gamma{round(100 * args.gamma):03d}_"

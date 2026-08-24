@@ -14,7 +14,7 @@ STABILITY_GENERATIONS="${STABILITY_GENERATIONS:-100}"
 RHO="${RHO:-0.96}"
 ECUS="${ECUS:-16}"
 WORKERS="${WORKERS:-4}"
-OUTPUT_DIR="${OUTPUT_DIR:-asil/ga_results/ga_results_asil}"
+OUTPUT_DIR="${OUTPUT_DIR:-asil/ttsa/outputs/ga/asil}"
 
 if (($#)); then
     ASIL_VALUES=("$@")
@@ -35,7 +35,7 @@ echo "  stability_generations=${STABILITY_GENERATIONS}, rho=${RHO}, gamma=1.0"
 echo "  ecus=${ECUS}, workers=${WORKERS}, ECU-ASIL=${ASIL_VALUES[*]}"
 
 for capability in "${ASIL_VALUES[@]}"; do
-    output="${OUTPUT_DIR}/ga_asil_31tasks_${SEEDS}seeds_rho${rho_tag}_gamma100_asil${capability}_p${POPULATION}_i${MAX_ITERATIONS}_s${STABILITY_GENERATIONS}.json"
+    output="${OUTPUT_DIR}/capability_${capability}.json"
 
     echo
     echo "Running ECU ASIL capability=${capability}"

@@ -14,7 +14,7 @@ TIME_LIMIT="${TIME_LIMIT:-600}"
 SOLVER_THREADS="${SOLVER_THREADS:-1}"
 WORKERS="${WORKERS:-1}"
 RESTART="${RESTART:-0}"
-OUTPUT_DIR="${OUTPUT_DIR:-asil/ttsa/data/results}"
+OUTPUT_DIR="${OUTPUT_DIR:-asil/ttsa/outputs/milp}"
 
 if [[ ! " reliability realtime storage asil all " =~ " ${EXPERIMENT} " ]]; then
     echo "Usage: $0 [reliability|realtime|storage|asil|all]" >&2

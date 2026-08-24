@@ -15,6 +15,8 @@ reference used in the manuscript.
 
 ```text
 asil/ttsa/experiments/   TTSA, baselines, experiment drivers, and run scripts
+asil/ttsa/visualization/ Final Fig. 4--5 plotting code
+asil/ttsa/data/README.md Schema and result-data policy
 TGG_data/                fixed input DAG topologies used by the scale study
 tests/                   unit tests for the released implementation
 ```
@@ -40,6 +42,12 @@ For the MILP reference, additionally run:
 
 ```bash
 python -m pip install -r requirements-milp.txt
+```
+
+To run the plotting code with locally generated figure-input tables, install:
+
+```bash
+python -m pip install -r requirements-figure.txt
 ```
 
 ## Quick start
@@ -98,6 +106,20 @@ python asil/ttsa/experiments/reliability_requirement_sensitivity.py \
 Use `--help` on any driver for all options. The `run_ga_*formal.sh` and
 `run_milp_*formal.sh` scripts reproduce the configured GA and MILP experiment
 families. MILP runs use `SOLVER_THREADS=1`, matching the manuscript setup.
+Generated runs are placed under `asil/ttsa/outputs/` by default.
+
+## Figure code
+
+The final real-benchmark and scalability plotting entry points are:
+
+```text
+asil/ttsa/visualization/plot_real_benchmark_sensitivity.py
+asil/ttsa/visualization/plot_scalability_sensitivity_paired.py
+```
+
+They read compact CSV schemas documented in `asil/ttsa/data/README.md`.
+The plotting code is released, but the manuscript result tables and generated
+figures are not distributed in this code-only repository.
 
 ## Baselines
 

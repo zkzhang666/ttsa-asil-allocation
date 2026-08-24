@@ -21,7 +21,7 @@ RHO="${RHO:-0.96}"
 GAMMA="${GAMMA:-1.0}"
 TASK_COUNTS="${TASK_COUNTS:-50 60 70 80 90 100}"
 ECU_COUNTS="${ECU_COUNTS:-10 20 30 40 50}"
-OUTPUT_DIR="${OUTPUT_DIR:-asil/ga_results/ga_results_scalability}"
+OUTPUT_DIR="${OUTPUT_DIR:-asil/ttsa/outputs/ga/scalability}"
 MODE="${1:-both}"
 STAGE_BARRIER="${STAGE_BARRIER:-0}"
 RESUME_FROM="${RESUME_FROM:-}"
@@ -101,7 +101,7 @@ if [[ "${MODE}" == "tasks" || "${MODE}" == "both" ]]; then
         "${task_resume[@]}" \
         --task-counts "${TASK_VALUES[@]}" \
         --fixed-task-ecus 24 \
-        --output "${OUTPUT_DIR}/ga_scalability_tasks_${TASK_RANGE}_${SEEDS}seeds_p${POPULATION}_i${MAX_ITERATIONS}_s${STABILITY_GENERATIONS}_${QUEUE_TAG}.json"
+        --output "${OUTPUT_DIR}/tasks.json"
 fi
 
 if [[ "${MODE}" == "ecus" || "${MODE}" == "both" ]]; then
@@ -118,7 +118,7 @@ if [[ "${MODE}" == "ecus" || "${MODE}" == "both" ]]; then
         "${ecu_resume[@]}" \
         --ecu-counts "${ECU_VALUES[@]}" \
         --fixed-ecu-tasks 100 \
-        --output "${OUTPUT_DIR}/ga_scalability_ecus_${SEEDS}seeds_p${POPULATION}_i${MAX_ITERATIONS}_s${STABILITY_GENERATIONS}_${QUEUE_TAG}.json"
+        --output "${OUTPUT_DIR}/ecus.json"
 fi
 
 echo

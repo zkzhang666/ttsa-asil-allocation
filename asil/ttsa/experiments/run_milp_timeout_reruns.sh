@@ -14,8 +14,8 @@ TIME_LIMIT="${TIME_LIMIT:-2000}"
 SOLVER_THREADS="${SOLVER_THREADS:-1}"
 WORKERS="${WORKERS:-1}"
 DRY_RUN="${DRY_RUN:-0}"
-INPUT_DIR="${INPUT_DIR:-asil/results_milp}"
-OUTPUT_DIR="${OUTPUT_DIR:-asil/results_milp}"
+INPUT_DIR="${INPUT_DIR:-asil/ttsa/outputs/milp}"
+OUTPUT_DIR="${OUTPUT_DIR:-asil/ttsa/outputs/milp}"
 
 if [[ ! " reliability realtime all " =~ " ${EXPERIMENT} " ]]; then
     echo "Usage: $0 [reliability|realtime|all]" >&2

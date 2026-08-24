@@ -14,7 +14,7 @@ STABILITY_GENERATIONS="${STABILITY_GENERATIONS:-100}"
 RHO="${RHO:-0.96}"
 ECUS="${ECUS:-16}"
 WORKERS="${WORKERS:-4}"
-OUTPUT_DIR="${OUTPUT_DIR:-asil/ga_results/ga_results_storage}"
+OUTPUT_DIR="${OUTPUT_DIR:-asil/ttsa/outputs/ga/memory}"
 
 if (($#)); then
     ETA_VALUES=("$@")
@@ -38,7 +38,7 @@ for eta in "${ETA_VALUES[@]}"; do
     eta_tag="$("${PYTHON_BIN}" -c \
         'import sys; print(f"{round(float(sys.argv[1]) * 100):03d}")' \
         "${eta}")"
-    output="${OUTPUT_DIR}/ga_storage_31tasks_${SEEDS}seeds_rho${rho_tag}_gamma100_eta${eta_tag}_p${POPULATION}_i${MAX_ITERATIONS}_s${STABILITY_GENERATIONS}.json"
+    output="${OUTPUT_DIR}/eta_${eta_tag}.json"
 
     echo
     echo "Running eta=${eta}"
