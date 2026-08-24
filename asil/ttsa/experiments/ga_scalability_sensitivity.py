@@ -404,6 +404,7 @@ def _default_output(args):
     return (
         REPOSITORY_ROOT
         / "asil"
+        / "ga_results"
         / "ga_results_scalability"
         / (
             f"ga_scalability_{args.axis}_{scale_tag}_{args.seeds}seeds_"

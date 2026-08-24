@@ -14,7 +14,7 @@ STABILITY_GENERATIONS="${STABILITY_GENERATIONS:-100}"
 RHO="${RHO:-0.96}"
 ECUS="${ECUS:-16}"
 WORKERS="${WORKERS:-4}"
-OUTPUT_DIR="${OUTPUT_DIR:-asil/ga_results}"
+OUTPUT_DIR="${OUTPUT_DIR:-asil/ga_results/ga_results_realtime}"
 
 if (($#)); then
     GAMMA_VALUES=("$@")
