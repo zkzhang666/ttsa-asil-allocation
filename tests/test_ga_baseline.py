@@ -12,7 +12,7 @@ from experiments.ga_baseline import (
     evaluate_chromosome,
     run_ga_optimization,
 )
-from experiments.runner import MasterScheduler, build_formal_environment
+from experiments.scheduling_model import MasterScheduler, build_formal_environment
 
 
 class GABaselineTest(unittest.TestCase):
@@ -192,12 +192,12 @@ class GABaselineTest(unittest.TestCase):
         )
         self.assertEqual(
             result["settings"]["response_time_source"],
-            "gamma_times_paper_initial_reference",
+            "gamma_times_ttsa_initial_reference",
         )
         self.assertIsNotNone(result["settings"]["reference_response_time"])
         self.assertEqual(
             result["reference_schedule"]["reference_schedule"],
-            "paper_initial_cost_memory_allocation",
+            "ttsa_initial_cost_memory_allocation",
         )
 
     def test_stability_early_stop_records_actual_iterations(self):

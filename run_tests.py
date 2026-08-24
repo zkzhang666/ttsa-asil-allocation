@@ -7,7 +7,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "asil" / "zdla"))
+sys.path.insert(0, str(ROOT / "asil" / "ttsa"))
 
 
 def main() -> int:

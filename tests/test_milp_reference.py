@@ -13,7 +13,7 @@ from experiments.milp_reference import (
     solve_exact_milp,
     validate_solution,
 )
-from experiments.runner import ErdosRenyiDAGEnvironment
+from experiments.scheduling_model import ErdosRenyiDAGEnvironment
 
 
 class ExactMilpReferenceTests(unittest.TestCase):

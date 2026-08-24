@@ -1,21 +1,17 @@
 #!/usr/bin/env python3
 """Contract tests for the formal experiment parameter generator."""
 
-import random
-import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
-
-from experiments.runner import (
+from experiments.scheduling_model import (
     ASIL_LEVELS,
     ErdosRenyiDAGEnvironment,
     FORMAL_OPEN_INTERVAL_KEYS,
     FORMAL_PARAMETER_RANGES,
-    SyntheticTGGEnvironment,
     build_formal_environment,
 )
+from experiments.tgg_support import TGGSummaryEnvironment
 
 
 def _in_range(value, key):
@@ -67,19 +63,13 @@ class FormalParameterModelTest(unittest.TestCase):
                 self.assert_environment_contract(build_formal_environment(seed))
 
     def test_tgg_uses_the_same_parameter_model(self):
-        random.seed(42)
-        np.random.seed(42)
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            topology = Path(tmp_dir) / 'rtgg_nodes_5_test.txt'
-            topology.write_text(
-                '5\nsrc dst comm\n1 2 1\n1 3 1\n2 4 1\n3 4 1\n4 5 1\n',
-                encoding='utf-8',
-            )
-            env = SyntheticTGGEnvironment(
-                task_count=5,
-                fixed_rtgg_dir=tmp_dir,
-            )
-            self.assert_environment_contract(env)
+        summary = (
+            Path(__file__).resolve().parents[1]
+            / "TGG_data"
+            / "dag_summary_50.txt"
+        )
+        env = TGGSummaryEnvironment(summary, seed=42, ecu_count=16)
+        self.assert_environment_contract(env)
 
     def test_ordered_erdos_renyi_graph_is_a_dag(self):
         env = ErdosRenyiDAGEnvironment(

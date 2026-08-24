@@ -14,8 +14,7 @@ reference used in the manuscript.
 ## Repository contents
 
 ```text
-asil/zdla/experiments/   TTSA, baselines, experiment drivers, and run scripts
-asil/zdla/utils/         shared topology-generation utilities
+asil/ttsa/experiments/   TTSA, baselines, experiment drivers, and run scripts
 TGG_data/                fixed input DAG topologies used by the scale study
 tests/                   unit tests for the released implementation
 ```
@@ -45,11 +44,11 @@ python -m pip install -r requirements-milp.txt
 
 ## Quick start
 
-Run TTSA on one parameterization of the built-in 31-task automotive-derived
+Run TTSA on one parameterization of the built-in 31-task real-life automotive
 benchmark:
 
 ```bash
-python asil/zdla/experiments/run_paper_method.py \
+python asil/ttsa/experiments/run_ttsa.py \
   --tasks 31 \
   --seed 0 \
   --ecus 16 \
@@ -61,7 +60,7 @@ python asil/zdla/experiments/run_paper_method.py \
 Run one fixed TGG topology instead:
 
 ```bash
-python asil/zdla/experiments/run_paper_method.py \
+python asil/ttsa/experiments/run_ttsa.py \
   --tasks 50 \
   --seed 0 \
   --ecus 24 \
@@ -88,19 +87,17 @@ scalability_sensitivity.py
 For example, a small reliability-requirement smoke run is:
 
 ```bash
-python asil/zdla/experiments/reliability_requirement_sensitivity.py \
+python asil/ttsa/experiments/reliability_requirement_sensitivity.py \
   --seeds 2 \
   --rho-start 0.95 \
   --rho-stop 0.96 \
   --rho-step 0.01 \
-  --workers 1 \
   --output outputs/reliability_smoke.json
 ```
 
 Use `--help` on any driver for all options. The `run_ga_*formal.sh` and
 `run_milp_*formal.sh` scripts reproduce the configured GA and MILP experiment
-families. Formal runtime comparisons should use `WORKERS=1`; MILP runs should
-also use `SOLVER_THREADS=1`.
+families. MILP runs use `SOLVER_THREADS=1`, matching the manuscript setup.
 
 ## Baselines
 
@@ -114,16 +111,10 @@ check. GA and MILP optimize under the complete constraint set.
 
 ## Mechanism checks
 
-The numerical assertions for the deterministic two-stage illustration are in:
+The numerical assertions for the deterministic TTSA illustration are in:
 
 ```bash
-python asil/zdla/experiments/validate_ttsa_illustrative_example.py
-```
-
-The released construction-mode experiment can be run with:
-
-```bash
-python asil/zdla/experiments/construction_mode_ablation.py --help
+python asil/ttsa/experiments/validate_ttsa_illustrative_example.py
 ```
 
 ## Tests

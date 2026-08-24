@@ -16,8 +16,8 @@ from experiments.literature_baselines import (
     run_rrs,
     run_trs,
 )
-from experiments.runner import MasterScheduler, build_formal_environment
-from experiments.two_stage_scheme_method import (
+from experiments.scheduling_model import MasterScheduler, build_formal_environment
+from experiments.ttsa import (
     _minimum_injective_assignment,
     _task_reliability_upper_bound,
 )
