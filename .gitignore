@@ -1,0 +1,65 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# Local configuration
+.env
+.env.*
+.DS_Store
+.vscode/
+.idea/
+.codegraph/
+.agents/
+.matplotlib-cache/
+
+# Generated experiment results
+results/
+outputs/
+artifacts/
+checkpoints/
+**/data/results*/
+**/results/
+asil/ga_results*/
+asil/results_milp/
+*.csv
+*.json
+*.jsonl
+*.npy
+*.npz
+*.pkl
+*.pickle
+*.parquet
+*.h5
+
+# Solver artifacts
+*.lp
+*.sol
+*.mps
+*.mst
+*.ilp
+gurobi.log
+*.log
+
+# Generated figures and documents
+**/figures/
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.svg
+*.tif
+*.tiff
+*.aux
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz

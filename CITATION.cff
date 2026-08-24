@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the accompanying manuscript."
+title: "TTSA for ASIL-Constrained Automotive Software Allocation"
+type: software
+version: 0.1.0
+date-released: 2026-08-24
+url: "https://github.com/zkzhang666/ttsa-asil-allocation"
+authors:
+  - family-names: Zhang
+    given-names: Zhankun
+    orcid: "https://orcid.org/0009-0001-7938-2747"
+  - family-names: Wu
+    given-names: Weiguo
+    orcid: "https://orcid.org/0000-0002-1179-3435"
+  - family-names: Wang
+    given-names: Jinyu
+    orcid: "https://orcid.org/0000-0002-9449-3453"
+  - family-names: Li
+    given-names: Fei
+    orcid: "https://orcid.org/0009-0005-5490-3998"
+  - family-names: Li
+    given-names: Zhike
+    orcid: "https://orcid.org/0000-0002-3878-3472"
+  - family-names: Liu
+    given-names: Song
+    orcid: "https://orcid.org/0000-0001-7120-894X"
