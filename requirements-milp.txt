@@ -1,2 +1,0 @@
--r requirements-core.txt
-gurobipy>=10.0

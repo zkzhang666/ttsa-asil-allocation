@@ -1,51 +1,26 @@
-#!/usr/bin/env python3
-"""Two-Stage Task-Scheme Adjustment (TTSA).
+"""Two-Stage Task-Scheme Adjustment core, extracted from the manuscript implementation.
 
-The method follows the current paper formulation:
-
-1. construct a development-cost-oriented schedule in ``rank_u`` order;
-2. change complete task schemes until the reliability requirement is met;
-3. use memory-blocker task pairs in the cost phase;
-4. transfer the system requirement into equal-share task requirements; and
-5. migrate single tasks and response-dominant task pairs to reduce response time.
-
-The implementation never moves an individual replica in isolation.  A task is
-always replaced by a complete ``(ASIL rule, ECU placement)`` scheme, and a
-pair move replaces two such schemes atomically.
+No experiment drivers, generated instances, baseline algorithms, or CLI entry points.
 """
-
 from __future__ import annotations
-
-import argparse
-import json
 import math
-import random
-import sys
 import time
 from copy import deepcopy
-from pathlib import Path
-
 import numpy as np
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-REPO_ROOT = PROJECT_ROOT.parents[1]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
-
-from experiments.schedule_evaluation import (
-    evaluate_rank_order_schedule as _evaluate,
-)
-from experiments.scheduling_model import MasterScheduler, SystemEnvironment
-from experiments.tgg_support import (
-    DEFAULT_R_REQ,
-    TGGSummaryEnvironment,
-    graph_metrics,
-    run_with_timeout,
-)
-
+from .schedule_evaluation import evaluate_rank_order_schedule as _evaluate
+from .model import MasterScheduler
 
 EPS = 1e-12
 WEIGHTS = {"w_time": 0.0, "w_high": 0.0, "w_node": 0.0, "w_cost": 1.0}
+
+def _memory_awareness_enabled(scheduler):
+    """Return whether search candidates enforce shared-memory capacity."""
+    return bool(getattr(scheduler, "_ttsa_memory_awareness", True))
+
+
+def _memory_prioritization_enabled(scheduler):
+    """Return whether candidate ordering uses memory scarcity/utilization."""
+    return bool(getattr(scheduler, "_ttsa_memory_prioritization", True))
 
 
 def _candidate(scheduler, task, rule, placement):
@@ -267,7 +242,11 @@ def _best_time_bundle(scheduler, task, rule, allocations, quota):
         node_lists.append([
             node for node in env.nodes
             if scheduler._n_asil_val[node] >= env.asil_val[asil]
-            and used[node] + env.task_mem[task][asil] <= scheduler._n_mem[node] + EPS
+            and (
+                not _memory_awareness_enabled(scheduler)
+                or used[node] + env.task_mem[task][asil]
+                <= scheduler._n_mem[node] + EPS
+            )
         ])
     if any(not nodes for nodes in node_lists):
         return None
@@ -488,7 +467,10 @@ def _build_bundle(
         for node in env.nodes:
             if scheduler._n_asil_val[node] < env.asil_val[asil]:
                 continue
-            if used[node] + mem_req > scheduler._n_mem[node] + EPS:
+            if (
+                _memory_awareness_enabled(scheduler)
+                and used[node] + mem_req > scheduler._n_mem[node] + EPS
+            ):
                 if collect_blocked:
                     memory_blocked.append(node)
                 continue
@@ -497,9 +479,13 @@ def _build_bundle(
         memory_blocked_nodes.append(memory_blocked)
         child_order.append(
             (
-                len(compatible),
+                len(compatible)
+                if _memory_prioritization_enabled(scheduler)
+                else 0,
                 -env.asil_val[asil],
-                -mem_req,
+                -mem_req
+                if _memory_prioritization_enabled(scheduler)
+                else 0,
                 index,
             )
         )
@@ -520,13 +506,20 @@ def _build_bundle(
                 continue
             wcet = env.base_wcet[task][f"L_{asil}"][node]
             reliability_key = scheduler._n_lambda[node] * wcet
-            utilization = (used[node] + mem_req) / max(scheduler._n_mem[node], 1)
+            utilization = (
+                (used[node] + mem_req) / max(scheduler._n_mem[node], 1)
+                if (
+                    _memory_awareness_enabled(scheduler)
+                    and _memory_prioritization_enabled(scheduler)
+                )
+                else 0.0
+            )
             if mode == "eft":
                 ready, node_time = eft_context
                 finish = max(ready, node_time[node]) + wcet
                 key = (finish, reliability_key, utilization, scheduler._n_order[node])
             elif mode == "time":
-                key = (wcet, reliability_key, utilization, scheduler._n_order[node])
+                key = (wcet, scheduler._n_order[node])
             elif mode == "storage":
                 key = (utilization, reliability_key, wcet, scheduler._n_order[node])
             elif mode == "balanced":
@@ -634,18 +627,22 @@ def _pressure_safe_candidate(
     remaining,
     memory_lower_bounds,
 ):
-    """Choose a low-cost scheme while preserving optimistic future capacity."""
+    """Return the first cost-ordered scheme passing the future-memory check.
+
+    Stable sorting preserves the environment's fixed option enumeration for
+    exact cost ties. Memory utilization remains the first ECU-selection key
+    within each option; it is not a secondary complete-scheme objective.
+    """
     env = scheduler.env
     used_before = _memory_used(scheduler, allocations)
     future_lower_bound = sum(
         memory_lower_bounds[other] for other in remaining if other != task
     )
-    best = None
     attempted = 0
     lower_bound_rejections = 0
     rules = sorted(
         scheduler.rules_map[env.req_asil[task]],
-        key=lambda rule: _rule_key(scheduler, task, rule),
+        key=lambda rule: scheduler._scheme_cost(task, rule),
     )
     for rule in rules:
         attempted += 1
@@ -668,30 +665,8 @@ def _pressure_safe_candidate(
         if future_lower_bound > remaining_capacity + EPS:
             lower_bound_rejections += 1
             continue
-        remaining_pressure = (
-            future_lower_bound / remaining_capacity
-            if remaining_capacity > EPS
-            else (0.0 if future_lower_bound <= EPS else float("inf"))
-        )
-        utilizations = [
-            used_after[node] / max(scheduler._n_mem[node], 1)
-            for node in env.nodes
-        ]
-        key = (
-            scheduler._scheme_cost(task, candidate["rule"]),
-            remaining_pressure,
-            max(utilizations, default=0.0),
-            sum(value * value for value in utilizations),
-            -candidate["r_val"],
-            candidate["p"],
-        )
-        if best is None or key < best[0]:
-            best = (key, candidate)
-    return (
-        best[1] if best is not None else None,
-        attempted,
-        lower_bound_rejections,
-    )
+        return candidate, attempted, lower_bound_rejections
+    return None, attempted, lower_bound_rejections
 
 
 def _initial_cost_schedule(scheduler, order_mode="rank_u"):
@@ -1587,7 +1562,18 @@ def _summarize(scheduler, allocations, result, r_req, rt_req):
     } | {"status": "OK" if result["feasible"] else "INFEASIBLE"}
 
 
-def _run_once(scheduler, r_req, rt_req, gamma, phase1_order):
+def _run_once(
+    scheduler,
+    r_req,
+    rt_req,
+    gamma,
+    phase1_order,
+    enable_reliability_repair=True,
+    enable_stage1_single_repair=True,
+    enable_stage1_pair_repair=True,
+    enable_stage2_single_reallocation=True,
+    enable_stage2_pair_reallocation=True,
+):
     started = time.perf_counter()
     allocations, construction = _initial_cost_schedule(
         scheduler, order_mode=phase1_order
@@ -1616,12 +1602,25 @@ def _run_once(scheduler, r_req, rt_req, gamma, phase1_order):
     if rt_req is None:
         rt_req = gamma * reference_rt
     scheduler.RT_req = rt_req
-    reliability_alloc, reliability_result, reliability_stats = _repair_reliability(
-        scheduler, initial_alloc, r_req
-    )
-    reliability_result = _attach_cost(
-        scheduler, reliability_result, reliability_alloc
-    )
+    if enable_reliability_repair:
+        reliability_alloc, reliability_result, reliability_stats = (
+            _repair_reliability(scheduler, initial_alloc, r_req)
+        )
+        reliability_result = _attach_cost(
+            scheduler, reliability_result, reliability_alloc
+        )
+    else:
+        reliability_alloc = initial_alloc
+        reliability_result = initial
+        reliability_stats = {
+            "enabled": False,
+            "moves": 0,
+            "candidates": 0,
+            "target_met": (
+                reliability_result is not None
+                and reliability_result["reliability"] >= r_req - 1e-15
+            ),
+        }
     if (
         reliability_result is None
         or reliability_result["reliability"] < r_req - 1e-15
@@ -1647,31 +1646,93 @@ def _run_once(scheduler, r_req, rt_req, gamma, phase1_order):
             ),
             "reliability_repair": reliability_stats,
         }
-    phase1_single_alloc, phase1_single_result, phase1_single_stats = (
-        _repair_cost_by_single_scheme(
-            scheduler, reliability_alloc, r_req, rt_req=None
+    if enable_stage1_single_repair:
+        phase1_single_alloc, phase1_single_result, phase1_single_stats = (
+            _repair_cost_by_single_scheme(
+                scheduler, reliability_alloc, r_req, rt_req=None
+            )
         )
-    )
-    phase1_single_result = _attach_cost(
-        scheduler, phase1_single_result, phase1_single_alloc
-    )
-    phase1_alloc, phase1_result, phase1_pair_stats = _repair_cost_by_pairs(
-        scheduler, phase1_single_alloc, r_req, rt_req=None
-    )
-    phase1_result = _attach_cost(scheduler, phase1_result, phase1_alloc)
+        phase1_single_result = _attach_cost(
+            scheduler, phase1_single_result, phase1_single_alloc
+        )
+    else:
+        phase1_single_alloc = reliability_alloc
+        phase1_single_result = reliability_result
+        phase1_single_stats = {
+            "enabled": False,
+            "accepted_moves": 0,
+            "candidates": 0,
+            "rounds": 0,
+        }
+    if enable_stage1_pair_repair:
+        phase1_alloc, phase1_result, phase1_pair_stats = (
+            _repair_cost_by_pairs(
+                scheduler,
+                phase1_single_alloc,
+                r_req,
+                rt_req=None,
+            )
+        )
+        phase1_result = _attach_cost(
+            scheduler,
+            phase1_result,
+            phase1_alloc,
+        )
+    else:
+        phase1_alloc = phase1_single_alloc
+        phase1_result = phase1_single_result
+        phase1_pair_stats = {
+            "enabled": False,
+            "accepted_moves": 0,
+            "pairs_considered": 0,
+            "candidates": 0,
+            "rounds": 0,
+        }
 
-    phase2_single_alloc, phase2_single_result, phase2_single_stats = (
-        _migrate_for_response_time(scheduler, phase1_alloc, r_req, rt_req)
-    )
-    phase2_single_result = _attach_cost(
-        scheduler, phase2_single_result, phase2_single_alloc
-    )
-    final_alloc, final_result, phase2_pair_stats = (
-        _repair_response_time_by_pairs(
-            scheduler, phase2_single_alloc, r_req, rt_req
+    if enable_stage2_single_reallocation:
+        phase2_single_alloc, phase2_single_result, phase2_single_stats = (
+            _migrate_for_response_time(scheduler, phase1_alloc, r_req, rt_req)
         )
-    )
-    final_result = _attach_cost(scheduler, final_result, final_alloc)
+        phase2_single_result = _attach_cost(
+            scheduler, phase2_single_result, phase2_single_alloc
+        )
+    else:
+        phase2_single_alloc = phase1_alloc
+        phase2_single_result = phase1_result
+        phase2_single_stats = {
+            "enabled": False,
+            "moves": 0,
+            "candidates": 0,
+            "target_met": (
+                phase2_single_result is not None
+                and phase2_single_result["wcrt"] <= rt_req + 1e-9
+            ),
+            "quotas": {},
+        }
+    if enable_stage2_pair_reallocation:
+        final_alloc, final_result, phase2_pair_stats = (
+            _repair_response_time_by_pairs(
+                scheduler,
+                phase2_single_alloc,
+                r_req,
+                rt_req,
+            )
+        )
+        final_result = _attach_cost(
+            scheduler,
+            final_result,
+            final_alloc,
+        )
+    else:
+        final_alloc = phase2_single_alloc
+        final_result = phase2_single_result
+        phase2_pair_stats = {
+            "enabled": False,
+            "accepted_moves": 0,
+            "pairs_considered": 0,
+            "candidates": 0,
+            "rounds": 0,
+        }
     runtime_s = time.perf_counter() - started
     final_summary = _summarize(
         scheduler, final_alloc, final_result, r_req, rt_req
@@ -1683,6 +1744,21 @@ def _run_once(scheduler, r_req, rt_req, gamma, phase1_order):
         ),
         "runtime_s": runtime_s,
         "phase1_order": phase1_order,
+        "mechanism_config": {
+            "memory_awareness": _memory_awareness_enabled(scheduler),
+            "memory_prioritization": _memory_prioritization_enabled(
+                scheduler
+            ),
+            "reliability_repair": bool(enable_reliability_repair),
+            "stage1_single_repair": bool(enable_stage1_single_repair),
+            "stage1_pair_repair": bool(enable_stage1_pair_repair),
+            "stage2_single_reallocation": bool(
+                enable_stage2_single_reallocation
+            ),
+            "stage2_pair_reallocation": bool(
+                enable_stage2_pair_reallocation
+            ),
+        },
         "gamma": gamma,
         "reference_rt": reference_rt,
         "RT_req": rt_req,
@@ -1707,73 +1783,6 @@ def _run_once(scheduler, r_req, rt_req, gamma, phase1_order):
     }
 
 
-def derive_initial_cost_memory_reference_rt(
-    env,
-    gamma,
-    phase1_order="rank_u",
-):
-    """Derive RT requirement from the pre-reliability initial allocation."""
-    attempts = []
-    orders = (phase1_order,) if phase1_order == "pressure_safe" else (
-        phase1_order,
-        "pressure_safe",
-    )
-    for order_mode in orders:
-        scheduler = MasterScheduler(
-            deepcopy(env),
-            0.0,
-            float("inf"),
-            weights=WEIGHTS,
-        )
-        allocations, construction = _initial_cost_schedule(
-            scheduler,
-            order_mode=order_mode,
-        )
-        attempts.append({
-            "order": order_mode,
-            "status": construction.get("status", "CONSTRUCTION_FAIL"),
-        })
-        if allocations is None:
-            continue
-        evaluation = _attach_cost(
-            scheduler,
-            _evaluate(scheduler, allocations),
-            allocations,
-        )
-        if evaluation is None:
-            attempts[-1]["status"] = "SCHEDULING_FAIL"
-            continue
-        reference_rt = evaluation["wcrt"]
-        return gamma * reference_rt, {
-            "status": "OK",
-            "gamma": gamma,
-            "reference_schedule": (
-                "ttsa_initial_cost_memory_allocation"
-            ),
-            "rho_dependent": False,
-            "reliability_repair_applied": False,
-            "resource_constraints_enforced": True,
-            "phase1_order": order_mode,
-            "reference_response_time": reference_rt,
-            "requirement": gamma * reference_rt,
-            "cost": evaluation["cost"],
-            "reliability": evaluation["reliability"],
-            "max_memory_utilization": evaluation[
-                "max_memory_utilization"
-            ],
-            "construction": construction,
-            "attempts": attempts,
-        }
-    return None, {
-        "status": "REFERENCE_FAIL",
-        "reference_schedule": "ttsa_initial_cost_memory_allocation",
-        "rho_dependent": False,
-        "reliability_repair_applied": False,
-        "resource_constraints_enforced": True,
-        "attempts": attempts,
-    }
-
-
 def run_ttsa(
     env,
     r_req,
@@ -1781,14 +1790,25 @@ def run_ttsa(
     gamma=1.0,
     phase1_order="rank_u",
     enable_fallback=True,
+    enable_memory_awareness=True,
+    enable_memory_prioritization=True,
+    enable_reliability_repair=True,
+    enable_stage1_single_repair=True,
+    enable_stage1_pair_repair=True,
+    enable_stage2_single_reallocation=True,
+    enable_stage2_pair_reallocation=True,
 ):
-    """Run TTSA, optionally disabling its fallback construction."""
+    """Run TTSA with optional, backward-compatible mechanism ablations."""
     started = time.perf_counter()
     scheduler = MasterScheduler(
         deepcopy(env),
         r_req,
         float("inf") if rt_req is None else rt_req,
         weights=WEIGHTS,
+    )
+    scheduler._ttsa_memory_awareness = bool(enable_memory_awareness)
+    scheduler._ttsa_memory_prioritization = bool(
+        enable_memory_prioritization
     )
     task_reliability_max = {
         task: _task_reliability_upper_bound(scheduler, task)
@@ -1816,6 +1836,15 @@ def run_ttsa(
         rt_req,
         gamma,
         phase1_order,
+        enable_reliability_repair=enable_reliability_repair,
+        enable_stage1_single_repair=enable_stage1_single_repair,
+        enable_stage1_pair_repair=enable_stage1_pair_repair,
+        enable_stage2_single_reallocation=(
+            enable_stage2_single_reallocation
+        ),
+        enable_stage2_pair_reallocation=(
+            enable_stage2_pair_reallocation
+        ),
     )
     primary_runtime = primary.get("runtime_s", 0.0)
     primary["reliability_certificate"] = reliability_certificate
@@ -1843,12 +1872,27 @@ def run_ttsa(
         float("inf") if fallback_rt_req is None else fallback_rt_req,
         weights=WEIGHTS,
     )
+    fallback_scheduler._ttsa_memory_awareness = bool(
+        enable_memory_awareness
+    )
+    fallback_scheduler._ttsa_memory_prioritization = bool(
+        enable_memory_prioritization
+    )
     fallback = _run_once(
         fallback_scheduler,
         r_req,
         fallback_rt_req,
         gamma,
         "pressure_safe",
+        enable_reliability_repair=enable_reliability_repair,
+        enable_stage1_single_repair=enable_stage1_single_repair,
+        enable_stage1_pair_repair=enable_stage1_pair_repair,
+        enable_stage2_single_reallocation=(
+            enable_stage2_single_reallocation
+        ),
+        enable_stage2_pair_reallocation=(
+            enable_stage2_pair_reallocation
+        ),
     )
     fallback_runtime = fallback.get("runtime_s", 0.0)
     fallback["runtime_s"] = time.perf_counter() - started
@@ -1864,208 +1908,3 @@ def run_ttsa(
         }
     ]
     return fallback
-
-
-def _print_report(report):
-    graph = report["graph"]
-    method = report["method"]
-    print("\n=== Two-Stage Task-Scheme Adjustment (TTSA) ===")
-    print(
-        f"Graph: {graph['tasks']} tasks, {graph['edges']} edges, "
-        f"density {graph['density']:.2%}; ECUs: {report['platform']['ecus']}"
-    )
-    print(
-        f"Status: {method.get('status', 'UNKNOWN')}; "
-        f"fallback used: {'YES' if method.get('fallback_used') else 'NO'}"
-    )
-    if method.get("failure_stage"):
-        print(f"Failure stage: {method['failure_stage']}")
-    certificate = method.get("reliability_certificate", {})
-    if certificate:
-        print(
-            "Relaxed reliability: "
-            f"{certificate.get('system_max', float('nan')):.9f} "
-            f"(requirement {certificate.get('requirement', float('nan')):.9f})"
-        )
-    attempts = method.get("attempts", ())
-    if attempts:
-        print(
-            "Construction attempts: "
-            + ", ".join(
-                f"{item['order']}={item['status']}"
-                for item in attempts
-            )
-        )
-    print(
-        f"Requirements: R >= {report['R_req']:.3f}, "
-        + (
-            f"RT <= {report['RT_req']:.3f} us"
-            if report.get("RT_req") is not None
-            else "RT not derived"
-        )
-    )
-    if report.get("reference_rt") is not None:
-        print(
-            f"RT reference: {report['reference_rt']:.3f} us; "
-            f"gamma={report['gamma']:.2f}"
-        )
-    stage_names = (
-        "initial_cost_schedule", "after_reliability", "phase1_single_scheme",
-        "phase1_after_pairs", "phase2_single_migration", "final",
-    )
-    available_stages = [
-        stage for stage in stage_names
-        if stage in method
-    ]
-    if not available_stages:
-        print(f"\nRuntime: {method.get('runtime_s', 0.0):.3f}s")
-        return
-    print()
-    print(f"{'Stage':<24} {'Cost':>12} {'RT (us)':>12} {'Rel.':>12} {'Mem max':>10} {'Feasible':>10}")
-    print("-" * 86)
-    for stage in stage_names:
-        item = method.get(stage, {})
-        if item.get("cost") is None:
-            print(f"{stage:<24} {'-':>12} {'-':>12} {'-':>12} {'-':>10} {'NO':>10}")
-            continue
-        print(
-            f"{stage:<24} {item['cost']:>12.3f} {item['wcrt']:>12.3f} "
-            f"{item['reliability']:>12.9f} {item['max_memory_utilization']:>9.2%} "
-            f"{('YES' if item['feasible'] else 'NO'):>10}"
-        )
-    reliability_stats = method.get("reliability_repair", {})
-    phase1_pair_stats = method.get("phase1_pair_repair", {})
-    phase2_single_stats = method.get("phase2_single_migration_stats", {})
-    phase2_pair_stats = method.get("phase2_pair_migration", {})
-    print(
-        "\nRuntime: "
-        f"{method.get('runtime_s', 0.0):.3f}s; "
-        f"reliability moves={reliability_stats.get('moves', 0)}, "
-        f"phase-1 pair moves={phase1_pair_stats.get('accepted_moves', 0)}, "
-        f"phase-2 task migrations={phase2_single_stats.get('moves', 0)}, "
-        f"phase-2 pair moves={phase2_pair_stats.get('accepted_moves', 0)}"
-    )
-    print(
-        "Pair search: "
-        f"phase-1={phase1_pair_stats.get('pairs_considered', 0)} pairs, "
-        f"phase-2={phase2_pair_stats.get('pairs_considered', 0)} response-dominant pairs"
-    )
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Run Two-Stage Task-Scheme Adjustment (TTSA)."
-    )
-    parser.add_argument("--tasks", type=int, default=50)
-    parser.add_argument("--summary", type=Path, default=None)
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--ecus", type=int, default=16)
-    parser.add_argument("--r-req", type=float, default=DEFAULT_R_REQ)
-    parser.add_argument(
-        "--gamma",
-        type=float,
-        default=1.0,
-        help="RT multiplier relative to the cost-first reference schedule.",
-    )
-    parser.add_argument("--rt-req", type=float, default=None)
-    parser.add_argument("--timeout", type=float, default=600.0)
-    parser.add_argument("--output", type=Path, default=None)
-    parser.add_argument(
-        "--phase1-order",
-        choices=(
-            "rank_u",
-            "blc_wcrt_proxy",
-            "scarcity_static",
-            "scarcity_dynamic",
-            "pressure_safe",
-        ),
-        default="rank_u",
-    )
-    args = parser.parse_args()
-
-    if args.ecus < 4:
-        parser.error("--ecus must be at least 4")
-    if args.rt_req is None and not 0.6 <= args.gamma <= 1.4:
-        parser.error("--gamma must be in [0.6, 1.4] when --rt-req is omitted")
-
-    summary = args.summary
-    if summary is None and args.tasks != 31:
-        summary = REPO_ROOT / "TGG_data" / f"dag_summary_{args.tasks}.txt"
-    if summary is not None and not summary.is_file():
-        parser.error(f"TGG summary does not exist: {summary}")
-
-    if summary is None:
-        random.seed(args.seed)
-        np.random.seed(args.seed)
-        high_ecus = min(4, args.ecus)
-        env = SystemEnvironment(
-            num_high_ecus=high_ecus,
-            num_low_ecus=args.ecus - high_ecus,
-        )
-        benchmark_name = "built-in 31-task automotive benchmark"
-    else:
-        env = TGGSummaryEnvironment(summary, args.seed, ecu_count=args.ecus)
-        benchmark_name = str(summary)
-    metrics = graph_metrics(env)
-    output = args.output or (
-        Path(__file__).resolve().parents[1] / "data" / "results"
-        / (
-            f"ttsa_tgg{metrics['tasks']}_seed{args.seed}_"
-            f"gamma{args.gamma:.1f}.json"
-        )
-    )
-
-    print(
-        f"TTSA: tasks={metrics['tasks']}, ECUs={args.ecus}, "
-        f"seed={args.seed}, timeout={args.timeout:.0f}s"
-    )
-    if args.rt_req is None:
-        print(
-            "RT requirement: gamma times the cost-first reference schedule "
-            f"(gamma={args.gamma:.2f})",
-            flush=True,
-        )
-    else:
-        print(f"RT requirement: supplied value {args.rt_req} us", flush=True)
-    print("Running TTSA ...", flush=True)
-    started = time.perf_counter()
-    method = run_with_timeout(
-        args.timeout,
-        lambda: run_ttsa(
-            env,
-            args.r_req,
-            rt_req=args.rt_req,
-            gamma=args.gamma,
-            phase1_order=args.phase1_order,
-        ),
-    )
-    method["runtime_s"] = time.perf_counter() - started
-    rt_req = method.get("RT_req", args.rt_req)
-
-    report = {
-        "status": method.get("status", "FAIL"),
-        "summary": benchmark_name,
-        "seed": args.seed,
-        "R_req": args.r_req,
-        "RT_req": rt_req,
-        "gamma": args.gamma,
-        "reference_rt": method.get("reference_rt"),
-        "graph": metrics,
-        "platform": {"ecus": args.ecus},
-        "method": method,
-        "method_description": (
-            f"primary construction: {args.phase1_order}; memory-aware cost-priority "
-            "complete schemes, reliability repair, single-task and memory-blocker "
-            "pair cost reduction; equal-share minimum-EFT task migration and "
-            "response-dominant complete-scheme pair migration; one pressure-safe fallback"
-        ),
-    }
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    _print_report(report)
-    print(f"\nDetailed JSON: {output}")
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
