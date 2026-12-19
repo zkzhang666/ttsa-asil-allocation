@@ -13,6 +13,7 @@ from .model import MasterScheduler
 EPS = 1e-12
 WEIGHTS = {"w_time": 0.0, "w_high": 0.0, "w_node": 0.0, "w_cost": 1.0}
 
+
 def _memory_awareness_enabled(scheduler):
     """Return whether search candidates enforce shared-memory capacity."""
     return bool(getattr(scheduler, "_ttsa_memory_awareness", True))
@@ -1082,8 +1083,8 @@ def _migrate_for_response_time(scheduler, allocations, r_req, rt_req):
     }
 
 
-def _task_pair_scope(scheduler, allocations):
-    """Build pairs from failed lower-cost scheme attempts and current sharing."""
+def _task_pair_scope(scheduler, allocations, blocked_by_task=None):
+    """Build pairs from memory rejections, optionally reusing a final scan."""
     pairs = set()
     used_memory = _memory_used(scheduler, allocations)
     owners_by_node = {node: set() for node in scheduler.env.nodes}
@@ -1091,6 +1092,15 @@ def _task_pair_scope(scheduler, allocations):
         for node in item["p"]:
             owners_by_node[node].add(owner)
     for task in scheduler.env.tasks:
+        if blocked_by_task is not None:
+            for node in blocked_by_task.get(task, ()):
+                for owner in owners_by_node[node]:
+                    if owner != task:
+                        pairs.add(tuple(sorted(
+                            (task, owner),
+                            key=lambda item: scheduler._task_index[item],
+                        )))
+            continue
         old_cost = _cost(scheduler, {task: allocations[task]})
         released_memory = _memory_after_releasing(
             scheduler,
@@ -1377,16 +1387,21 @@ def _repair_response_time_by_pairs(scheduler, allocations, r_req, rt_req):
     }
 
 
-def _repair_cost_by_single_scheme(scheduler, allocations, r_req, rt_req=None):
-    """Perform a complete-scheme single-task pass before pair moves."""
+def _repair_cost_by_single_scheme(
+    scheduler, allocations, r_req, rt_req=None, final_blocked_by_task=None
+):
+    """Reduce single-task cost and optionally retain the terminating scan."""
     current_alloc = dict(allocations)
     current = _evaluate(scheduler, current_alloc)
     moves = 0
     checked = 0
     feasible_log = math.log(max(r_req - 1e-15, 1e-300))
+    if final_blocked_by_task is not None:
+        final_blocked_by_task.clear()
     while current is not None:
         best = None
         best_delta = float("-inf")
+        round_blocked = {} if final_blocked_by_task is not None else None
         used_memory = _memory_used(scheduler, current_alloc)
         for task in scheduler.env.tasks:
             old = current_alloc[task]
@@ -1400,15 +1415,17 @@ def _repair_cost_by_single_scheme(scheduler, allocations, r_req, rt_req=None):
             for rule in scheduler.rules_map[scheduler.env.req_asil[task]]:
                 if scheduler._scheme_cost(task, rule) >= old_cost - EPS:
                     continue
-                candidate, _ = _build_bundle(
+                candidate, blocked_nodes = _build_bundle(
                     scheduler,
                     task,
                     rule,
                     current_alloc,
                     released=(task,),
                     used_memory=released_memory,
-                    collect_blocked=False,
+                    collect_blocked=round_blocked is not None,
                 )
+                if round_blocked is not None:
+                    round_blocked.setdefault(task, set()).update(blocked_nodes)
                 checked += 1
                 if candidate is None:
                     continue
@@ -1437,13 +1454,17 @@ def _repair_cost_by_single_scheme(scheduler, allocations, r_req, rt_req=None):
                     best = (key, task, trial_alloc, trial)
                     best_delta = delta
         if best is None:
+            if final_blocked_by_task is not None:
+                final_blocked_by_task.update(round_blocked)
             break
         _, task, current_alloc, current = best
         moves += 1
     return current_alloc, current, {"moves": moves, "candidates": checked}
 
 
-def _repair_cost_by_pairs(scheduler, allocations, r_req, rt_req=None):
+def _repair_cost_by_pairs(
+    scheduler, allocations, r_req, rt_req=None, initial_blocked_by_task=None
+):
     """Apply failure-reason-guided complete pair exchanges."""
     current_alloc = dict(allocations)
     current = _evaluate(scheduler, current_alloc)
@@ -1453,7 +1474,11 @@ def _repair_cost_by_pairs(scheduler, allocations, r_req, rt_req=None):
     rounds = 0
     feasible_log = math.log(max(r_req - 1e-15, 1e-300))
     while current is not None:
-        pairs = _task_pair_scope(scheduler, current_alloc)
+        pairs = _task_pair_scope(
+            scheduler, current_alloc, blocked_by_task=initial_blocked_by_task
+        )
+        # A retained scan is valid only for the unchanged single-task output.
+        initial_blocked_by_task = None
         best = None
         best_delta = None
         current_cost = _cost(scheduler, current_alloc)
@@ -1646,10 +1671,14 @@ def _run_once(
             ),
             "reliability_repair": reliability_stats,
         }
+    final_blocked_by_task = (
+        {} if enable_stage1_single_repair and enable_stage1_pair_repair else None
+    )
     if enable_stage1_single_repair:
         phase1_single_alloc, phase1_single_result, phase1_single_stats = (
             _repair_cost_by_single_scheme(
-                scheduler, reliability_alloc, r_req, rt_req=None
+                scheduler, reliability_alloc, r_req, rt_req=None,
+                final_blocked_by_task=final_blocked_by_task,
             )
         )
         phase1_single_result = _attach_cost(
@@ -1671,6 +1700,7 @@ def _run_once(
                 phase1_single_alloc,
                 r_req,
                 rt_req=None,
+                initial_blocked_by_task=final_blocked_by_task,
             )
         )
         phase1_result = _attach_cost(

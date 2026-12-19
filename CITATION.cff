@@ -2,8 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite the accompanying manuscript."
 title: "TTSA: Efficient Development Cost Optimization via ASIL Decomposition in Software-Defined Vehicles"
 type: software
-version: 0.2.0
-date-released: 2026-09-15
+version: "0.3.0"
 url: "https://github.com/zkzhang666/ttsa-asil-allocation"
 authors:
   - family-names: Zhang
